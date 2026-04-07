@@ -6,22 +6,24 @@ import {
   getKaderById,
   updateKader,
 } from "../controller/Kader.controller.js";
-import { authentication } from "../middleware/auth.js";
+import { validation } from "../middleware/validate.js";
+import {
+  createKaderValidation,
+  kaderIdValidation,
+  updateKaderValidation,
+} from "../service/kader.validation.js";
 
 const kaderRouter = express.Router();
 
 kaderRouter.route("/").get(getAllKaders);
-
-
-// Must Login 
-
+// Must Login
 // kaderRouter.use(authentication)
 
-kaderRouter.route("/add").post(createKader);
+kaderRouter.route("/add").post(validation(createKaderValidation), createKader);
 kaderRouter
   .route("/:id")
-  .get(getKaderById)
-  .patch(updateKader)
-  .delete(deleteKader);
+  .get(validation(kaderIdValidation), getKaderById)
+  .patch(validation(updateKaderValidation), updateKader)
+  .delete(validation(kaderIdValidation), deleteKader);
 
 export default kaderRouter;

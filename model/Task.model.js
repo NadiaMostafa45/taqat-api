@@ -1,4 +1,8 @@
 import mongoose from "mongoose";
+import {
+  DEFAULT_TASK_USERNAME_COLOR,
+  TASK_USERNAME_COLOR_VALUES,
+} from "../constants/task.constants.js";
 
 const TaskSchema = new mongoose.Schema({
   userId: {
@@ -12,6 +16,11 @@ const TaskSchema = new mongoose.Schema({
   username: {
     type: String,
     trim: true,
+  },
+  usernameColor: {
+    type: String,
+    enum: TASK_USERNAME_COLOR_VALUES,
+    default: DEFAULT_TASK_USERNAME_COLOR,
   },
 
   date: {
@@ -31,6 +40,11 @@ const TaskSchema = new mongoose.Schema({
     type: Number,
     trim: true,
   },
+  order: {
+    type: Number,
+    default: 0,
+    index: true,
+  },
   notes: {
     type: String,
     trim: true,
@@ -38,6 +52,8 @@ const TaskSchema = new mongoose.Schema({
 }, {
   timestamps: true // optional: adds createdAt and updatedAt automatically
 });
+
+TaskSchema.index({ submainId: 1, order: 1 });
 
 const Task = mongoose.model("Task", TaskSchema);
 export default Task;

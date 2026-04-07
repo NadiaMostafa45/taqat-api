@@ -1,5 +1,5 @@
-import express from 'express';
 import mongoose from 'mongoose';
+import { DEFAULT_KADER_NAME_COLOR, KADER_NAME_COLOR_VALUES } from "../constants/kader.constants.js";
 
 
 const KaderSchema = new mongoose.Schema({
@@ -10,13 +10,18 @@ const KaderSchema = new mongoose.Schema({
     },
     name: {
         type: String,
-        required: true,
+        default: '',
         trim: true
     },
     tasks: {
         type: String,
-        required: true,
+        default: '',
         trim: true
+    },
+    nameColor: {
+        type: String,
+        enum: KADER_NAME_COLOR_VALUES,
+        default: DEFAULT_KADER_NAME_COLOR,
     },
     
 } , {

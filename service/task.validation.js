@@ -1,4 +1,5 @@
 import joi from "joi";
+import { TASK_USERNAME_COLOR_INPUT_VALUES } from "../constants/task.constants.js";
 
 let createTaskValidation = joi.object({
   userId: joi
@@ -15,6 +16,8 @@ let createTaskValidation = joi.object({
   username: joi.string().trim().optional().messages({
     "string.min": "Username should be at least 3 characters",
   }),
+
+  usernameColor: joi.string().valid(...TASK_USERNAME_COLOR_INPUT_VALUES).optional(),
 
   date: joi.date().iso().optional().messages({
     "date.base": "Date must be a valid date",
@@ -36,4 +39,22 @@ let createTaskValidation = joi.object({
   }),
 });
 
-export { createTaskValidation };
+let reorderTasksValidation = joi.object({
+  submainId: joi
+    .string()
+    .regex(/^[0-9a-fA-F]{24}$/)
+    .message("Invalid submainId format")
+    .required(),
+  orderedTaskIds: joi
+    .array()
+    .items(
+      joi
+        .string()
+        .regex(/^[0-9a-fA-F]{24}$/)
+        .message("Invalid task id format")
+    )
+    .min(1)
+    .required(),
+});
+
+export { createTaskValidation, reorderTasksValidation };

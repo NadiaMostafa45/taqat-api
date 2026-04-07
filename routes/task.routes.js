@@ -8,9 +8,10 @@ import {
   getTaskByID,
   getTasksBySubMainId,
   printTasks,
+  reorderTasks,
   updateTask,
 } from "../controller/task.controller.js";
-import { createTaskValidation } from "../service/task.validation.js";
+import { createTaskValidation, reorderTasksValidation } from "../service/task.validation.js";
 import { validation } from "../middleware/validate.js";
 import { authentication } from "../middleware/auth.js";
 
@@ -27,6 +28,7 @@ taskRoutes
 
 taskRoutes.route("/").get(getAllTasks);
 taskRoutes.route('/getbySubId/:id').get(getTasksBySubMainId)
+taskRoutes.route('/reorder/:submainId').patch(validation(reorderTasksValidation), reorderTasks)
 
 taskRoutes.route('/get-main/:id').get(getMainName)
 

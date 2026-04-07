@@ -3,7 +3,64 @@ import XLSX from "xlsx";
 import { Readable } from "stream";
 import SubMain from "../model/SubMain.model.js";
 import Main from "../model/Main.model.js";
-import { log } from "console";
+import {
+  DEFAULT_TASK_USERNAME_COLOR,
+  TASK_USERNAME_COLOR_ALIASES,
+  TASK_USERNAME_COLOR_VALUES,
+} from "../constants/task.constants.js";
+
+const resolveUsernameColor = (value) => {
+  if (typeof value !== "string") {
+    return undefined;
+  }
+
+  const normalized = value.trim().toLowerCase();
+  return TASK_USERNAME_COLOR_ALIASES[normalized];
+};
+
+const normalizeOrderForSubMain = async (submainId) => {
+  const tasks = await Task.find({ submainId })
+    .sort({ order: 1, createdAt: 1, _id: 1 })
+    .select("_id order");
+
+  if (!tasks.length) {
+    return [];
+  }
+
+  const hasOrderMismatch = tasks.some((task, index) => task.order !== index + 1);
+  if (!hasOrderMismatch) {
+    return tasks;
+  }
+
+  const bulkOps = tasks.map((task, index) => ({
+    updateOne: {
+      filter: { _id: task._id },
+      update: { $set: { order: index + 1 } },
+    },
+  }));
+
+  await Task.bulkWrite(bulkOps);
+
+  return Task.find({ submainId }).sort({ order: 1, createdAt: 1, _id: 1 });
+};
+
+const getNextOrderForSubMain = async (submainId) => {
+  const lastTask = await Task.findOne({ submainId })
+    .sort({ order: -1, createdAt: -1, _id: -1 })
+    .select("order");
+
+  if (!lastTask) {
+    return 1;
+  }
+
+  const order = Number(lastTask.order);
+  if (!Number.isFinite(order) || order < 1) {
+    const count = await Task.countDocuments({ submainId });
+    return count + 1;
+  }
+
+  return order + 1;
+};
 
 export const createTask = async (req, res) => {
   try {
@@ -16,9 +73,16 @@ export const createTask = async (req, res) => {
         .status(404)
         .json({ message: `No Sub Main Website With This ID : ${task.submainId}` });
 
+    const { order, usernameColor, ...taskPayload } = task;
+    const nextOrder = await getNextOrderForSubMain(task.submainId);
+    const normalizedUsernameColor =
+      resolveUsernameColor(usernameColor) || DEFAULT_TASK_USERNAME_COLOR;
+
     const newtask = new Task({
-      ...task,
+      ...taskPayload,
       userId: userId,
+      order: nextOrder,
+      usernameColor: normalizedUsernameColor,
     });
     const savedtask = await newtask.save();
     res.status(201).json({
@@ -36,7 +100,7 @@ export const createTask = async (req, res) => {
 
 export const getAllTasks = async (req, res) => {
   try {
-    const tasks = await Task.find();
+    const tasks = await Task.find().sort({ submainId: 1, order: 1, createdAt: 1 });
     if (tasks.length == 0)
       return res.status(404).json({ message: `No Tasks Available !` });
 
@@ -82,14 +146,52 @@ export const updateTask = async (req, res) => {
       return res.status(404).json({ message: "Task is not available" });
     }
 
-    data.submainId = newtask.submainId || data.submainId;
-    data.username = newtask.username || data.username;
-    data.date = newtask.date || data.date;
-    data.tasks = newtask.tasks || data.tasks;
-    data.remainingWork = newtask.remainingWork || data.remainingWork;
-    data.number = newtask.number || data.number;
-    data.notes = newtask.notes || data.notes;
+    const previousSubmainId = data.submainId ? String(data.submainId) : "";
+
+    if (newtask.submainId !== undefined) {
+      data.submainId = newtask.submainId || data.submainId;
+    }
+    if (newtask.username !== undefined) {
+      data.username = newtask.username;
+    }
+    if (newtask.usernameColor !== undefined) {
+      const normalizedUsernameColor = resolveUsernameColor(newtask.usernameColor);
+      if (!normalizedUsernameColor) {
+        return res.status(400).json({
+          message: `usernameColor must be one of: ${TASK_USERNAME_COLOR_VALUES.join(", ")}`,
+        });
+      }
+      data.usernameColor = normalizedUsernameColor;
+    }
+    if (newtask.date !== undefined) {
+      data.date = newtask.date;
+    }
+    if (newtask.tasks !== undefined) {
+      data.tasks = newtask.tasks;
+    }
+    if (newtask.remainingWork !== undefined) {
+      data.remainingWork = newtask.remainingWork;
+    }
+    if (newtask.number !== undefined) {
+      data.number = newtask.number;
+    }
+    if (newtask.notes !== undefined) {
+      data.notes = newtask.notes;
+    }
+    if (newtask.order !== undefined) {
+      data.order = Number(newtask.order);
+    }
+
     await data.save();
+
+    const currentSubmainId = data.submainId ? String(data.submainId) : "";
+    if (previousSubmainId && previousSubmainId !== currentSubmainId) {
+      await normalizeOrderForSubMain(previousSubmainId);
+    }
+    if (currentSubmainId) {
+      await normalizeOrderForSubMain(currentSubmainId);
+    }
+
     res.status(200).json({
       message: "task updated successfully",
       data: data,
@@ -110,6 +212,10 @@ export const deleteTaskByID = async (req, res) => {
     if (!task)
       return res.status(404).json({ message: `This Task Is Not Available !` });
 
+    if (task.submainId) {
+      await normalizeOrderForSubMain(task.submainId);
+    }
+
     res.status(200).json({
       message: `Task Is Available`,
       deletedTask: task,
@@ -126,10 +232,18 @@ export const deleteTaskByID = async (req, res) => {
 export const getTasksBySubMainId = async (req, res) => {
   try {
     const { id } = req.params;
-    const tasks = await Task.find({ submainId: id })
-    
+    let tasks = await Task.find({ submainId: id }).sort({ order: 1, createdAt: 1, _id: 1 });
+
     if (tasks.length === 0) {
-      return res.status(404).json({ message: `No tasks found for Sub Main ID: ${id}` });
+      return res.status(200).json({
+        message: "Tasks retrieved successfully",
+        tasks: [],
+      });
+    }
+
+    const hasInvalidOrder = tasks.some((task, index) => task.order !== index + 1);
+    if (hasInvalidOrder) {
+      tasks = await normalizeOrderForSubMain(id);
     }
 
     res.status(200).json({
@@ -155,7 +269,9 @@ export const printTasks = async (req, res) => {
     console.log(`Generating Excel for SubMain ID: ${subMainId}`);
 
     // Fetch tasks filtered by submainId, no population
-    const tasks = await Task.find({ submainId: subMainId }).lean();
+    const tasks = await Task.find({ submainId: subMainId })
+      .sort({ order: 1, createdAt: 1, _id: 1 })
+      .lean();
 
     if (tasks.length === 0) {
       return res.status(404).json({ message: "No tasks found for this SubMain ID" });
@@ -163,7 +279,9 @@ export const printTasks = async (req, res) => {
 
     // Map data to export only relevant fields from Tasks model
     const data = tasks.map((task) => ({
+      "التسلسل": task.order || "",
       "اسم الموظف": task.username || "",
+      "لون اسم الموظف": task.usernameColor || DEFAULT_TASK_USERNAME_COLOR,
       التاريخ: task.date ? new Date(task.date).toLocaleDateString("ar-EG") : "",
       المهام: task.tasks || "",
       "العمل المتبقي": task.remainingWork || "",
@@ -192,6 +310,55 @@ export const printTasks = async (req, res) => {
   } catch (error) {
     console.error("Error generating Excel:", error);
     res.status(500).json({ message: "Internal server error" });
+  }
+};
+
+export const reorderTasks = async (req, res) => {
+  try {
+    const { submainId } = req.params;
+    const { orderedTaskIds } = req.body;
+
+    if (!Array.isArray(orderedTaskIds) || orderedTaskIds.length === 0) {
+      return res.status(400).json({ message: "orderedTaskIds is required" });
+    }
+
+    const normalizedIds = orderedTaskIds.map((id) => String(id));
+    const uniqueIds = new Set(normalizedIds);
+
+    if (uniqueIds.size !== normalizedIds.length) {
+      return res.status(400).json({ message: "orderedTaskIds contains duplicates" });
+    }
+
+    const tasks = await Task.find({
+      submainId,
+      _id: { $in: normalizedIds },
+    }).select("_id");
+
+    if (tasks.length !== normalizedIds.length) {
+      return res.status(400).json({ message: "Some tasks are invalid for this sub main" });
+    }
+
+    const bulkOps = normalizedIds.map((taskId, index) => ({
+      updateOne: {
+        filter: { _id: taskId, submainId },
+        update: { $set: { order: index + 1 } },
+      },
+    }));
+
+    await Task.bulkWrite(bulkOps);
+
+    const reorderedTasks = await Task.find({ submainId }).sort({ order: 1, createdAt: 1, _id: 1 });
+
+    return res.status(200).json({
+      message: "Tasks reordered successfully",
+      tasks: reorderedTasks,
+    });
+  } catch (error) {
+    console.log(error);
+    return res.status(500).json({
+      message: "Internal Server Error",
+      error: error.message,
+    });
   }
 };
 
