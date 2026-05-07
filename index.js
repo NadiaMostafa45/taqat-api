@@ -35,9 +35,6 @@ app.use(
         secret: process.env.SESSION_SECRET,
         resave: false,
         saveUninitialized: true,
-        store: MongoStore.create({
-            mongoUrl: process.env.DB_URL,
-        }),
         cookie: {
           secure: isProduction,
           sameSite: isProduction ? "none" : "lax",
